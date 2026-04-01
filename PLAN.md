@@ -54,6 +54,54 @@ Person A works in `mcp-server/`. Person B works in `agent/`. They share nothing 
 
 ---
 
+## 2-Person Task Split
+
+### Timeline Overview
+```
+Time    Person A (MCP Server + Storage)         Person B (Agent + 0G Compute)
+─────   ──────────────────────────────────      ──────────────────────────────────
+0:00    Pre-flight: test Graph API key,         Pre-flight: hit 0G faucet, verify
+        create .gitignore                       provider with listService()
+0:05    Scaffold mcp-server/: npm init,         Scaffold agent/: npm init,
+        deps, tsconfig.json                     deps, tsconfig.json
+0:15    Build 3 tools + Streamable HTTP         Get 0G Compute working: broker init,
+        server (the bulk of Phase 1)            depositFund, one successful chat
+0:30    (continued)                             Build agent loop with MOCK MCP
+                                                responses (don't wait for Person A)
+0:50    Test all 3 tools locally, fix bugs      (continued)
+1:00    Deploy to external server               ┐
+        ─────────────── SYNC POINT ─────────────┘
+1:00    ┌─ 5-min standup: swap mocks ──────────┐
+1:05    └─ for real MCP connection ─────────────┘
+1:05    Help Person B debug integration         Connect to real MCP server,
+                                                debug end-to-end
+1:15    Start storage.ts (Phase 3)              Full loop working: agent calls
+                                                tools via MCP, reasons over data
+1:30    (continued — or help B if stuck)        Wire in storage.ts if ready
+1:45    Storage done (or cut it)                Test full flow with storage
+2:00    ─────────────── DEMO PREP ──────────────────────────────────────────
+2:00    Help with demo script                   Script demo conversation, rehearse
+2:15    Prepare architecture slide              Rehearse end-to-end demo
+2:30    DONE                                    DONE
+```
+
+### Decision Rules
+- **1:00 mark:** If MCP server isn't deployed yet, Person B keeps using mocks. Person A focuses solely on getting it live.
+- **1:30 mark:** If storage isn't working, CUT IT. The agent + MCP demo is strong enough.
+- **2:00 mark:** Stop all coding. Only demo polish from here.
+
+### Who Owns What
+| Component | Owner | Fallback if blocked |
+|---|---|---|
+| MCP Server (3 tools) | Person A | N/A — this is the critical path |
+| MCP deployment | Person A | Run locally on Person B's machine via stdio if deploy fails |
+| Agent loop | Person B | Use direct OpenAI/Anthropic key if 0G Compute is down |
+| 0G Compute integration | Person B | Fall back to any OpenAI-compatible endpoint |
+| 0G Storage (Phase 3) | Person A builds, Person B wires in | Skip entirely |
+| Demo script | Person B | Pre-record a video if live demo is flaky |
+
+---
+
 ## Architecture
 
 ```
@@ -437,7 +485,7 @@ export async function logReasoning(data: object): Promise<string> {
 | Storage SDK | `@0gfoundation/0g-ts-sdk` with `MemData` for in-memory upload |
 | Project structure | Two separate projects: `mcp-server/` and `agent/` |
 | CORS | Enabled on MCP server (`cors` middleware) |
-| Who does what | Person A: MCP server (Phase 1). Person B: Agent loop + 0G Compute (Phase 2). Person C: 0G Storage + demo (Phase 3-4) |
+| Who does what | **2 people:** Person A: MCP server + storage. Person B: Agent loop + 0G Compute + demo. See "2-Person Task Split" above. |
 
 ---
 
