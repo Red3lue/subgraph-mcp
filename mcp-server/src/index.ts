@@ -97,6 +97,7 @@ export const mcp = onRequest(
     timeoutSeconds: 3600,
     memory: "512MiB",
     region: "us-central1",
+    secrets: ["GRAPH_API_KEY"],
   },
   app
 );
