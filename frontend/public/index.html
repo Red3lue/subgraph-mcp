@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>0G DeFi Agent</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.1/ethers.umd.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Inter', system-ui, sans-serif; background: #0a0a0f; color: #e0e0f0; height: 100vh; display: flex; flex-direction: column; align-items: center; }
+
+    /* ── Header ── */
+    header { width: 100%; padding: 14px 24px; border-bottom: 1px solid #1e1e2e; display: flex; align-items: center; gap: 12px; background: #0d0d17; }
+    .logo { width: 30px; height: 30px; background: linear-gradient(135deg, #6c63ff, #3ecfcf); border-radius: 8px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; color: #fff; flex-shrink: 0; }
+    header h1 { font-size: 15px; font-weight: 600; color: #fff; }
+    .header-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+
+    /* ── Wallet button ── */
+    #wallet-btn {
+      display: flex; align-items: center; gap: 8px;
+      padding: 7px 14px; border-radius: 20px; border: 1px solid #2a2a45;
+      background: #1a1a2e; color: #aaa; font-size: 13px; cursor: pointer;
+      transition: all 0.2s;
+    }
+    #wallet-btn:hover { border-color: #6c63ff; color: #fff; }
+    #wallet-btn.connected { border-color: #3ecf8e; color: #3ecf8e; background: #0d2b1a; }
+    .wallet-dot { width: 8px; height: 8px; border-radius: 50%; background: #555; flex-shrink: 0; }
+    #wallet-btn.connected .wallet-dot { background: #3ecf8e; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+    /* ── Network badge ── */
+    #network-badge { font-size: 11px; padding: 4px 10px; border-radius: 12px; background: #1a1a2e; border: 1px solid #2a2a45; color: #555; display: none; }
+    #network-badge.visible { display: block; }
+
+    /* ── Chat ── */
+    #chat { flex: 1; width: 100%; max-width: 800px; overflow-y: auto; padding: 24px 16px; display: flex; flex-direction: column; gap: 16px; }
+    .msg { display: flex; flex-direction: column; gap: 4px; max-width: 85%; }
+    .msg.user { align-self: flex-end; align-items: flex-end; }
+    .msg.agent { align-self: flex-start; align-items: flex-start; }
+    .bubble { padding: 12px 16px; border-radius: 16px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
+    .msg.user .bubble { background: linear-gradient(135deg, #6c63ff, #5a52e0); color: #fff; border-bottom-right-radius: 4px; }
+    .msg.agent .bubble { background: #1a1a2e; border: 1px solid #2a2a45; border-bottom-left-radius: 4px; }
+    .label { font-size: 11px; color: #555; }
+
+    /* ── Sentiment badge ── */
+    .sentiment { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 20px; margin-bottom: 8px; }
+    .sentiment.BULLISH { background: #0d2b1a; color: #3ecf8e; border: 1px solid #1a5c38; }
+    .sentiment.BEARISH { background: #2b0d0d; color: #ff6b6b; border: 1px solid #5c1a1a; }
+    .sentiment.NEUTRAL  { background: #1a1a0d; color: #f5c542; border: 1px solid #5c4e1a; }
+
+    /* ── Tool pills ── */
+    .tools-row { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+    .tool-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; padding: 3px 8px; border-radius: 12px; background: #0d1a2b; border: 1px solid #1a3a5c; color: #3ecfcf; font-family: monospace; }
+
+    /* ── Typing indicator ── */
+    .typing { display: flex; gap: 4px; align-items: center; padding: 12px 16px; }
+    .typing span { width: 6px; height: 6px; background: #6c63ff; border-radius: 50%; animation: bounce 1.2s infinite; }
+    .typing span:nth-child(2) { animation-delay: 0.2s; }
+    .typing span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce { 0%,80%,100% { transform: translateY(0); opacity: 0.4; } 40% { transform: translateY(-6px); opacity: 1; } }
+
+    /* ── Input area ── */
+    #input-area { width: 100%; max-width: 800px; padding: 16px; display: flex; gap: 10px; border-top: 1px solid #1e1e2e; }
+    #input { flex: 1; background: #1a1a2e; border: 1px solid #2a2a45; border-radius: 12px; padding: 12px 16px; color: #e0e0f0; font-size: 14px; outline: none; resize: none; height: 48px; font-family: inherit; }
+    #input:focus { border-color: #6c63ff; }
+    #input::placeholder { color: #444; }
+    #send { background: linear-gradient(135deg, #6c63ff, #5a52e0); border: none; border-radius: 12px; padding: 0 20px; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; height: 48px; }
+    #send:disabled { opacity: 0.4; cursor: not-allowed; }
+    #send:hover:not(:disabled) { filter: brightness(1.15); }
+
+    /* ── Suggestions ── */
+    .suggestions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 12px; max-width: 800px; width: 100%; }
+    .chip { font-size: 12px; padding: 6px 12px; border-radius: 20px; border: 1px solid #2a2a45; background: #1a1a2e; color: #888; cursor: pointer; }
+    .chip:hover { border-color: #6c63ff; color: #e0e0f0; }
+
+    /* ── Connect overlay ── */
+    #overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.8); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 100; }
+    .overlay-card { background: #1a1a2e; border: 1px solid #2a2a45; border-radius: 20px; padding: 40px; text-align: center; max-width: 360px; width: 90%; }
+    .overlay-card .logo-big { width: 64px; height: 64px; background: linear-gradient(135deg, #6c63ff, #3ecfcf); border-radius: 16px; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 800; color: #fff; margin: 0 auto 20px; }
+    .overlay-card h2 { font-size: 20px; margin-bottom: 8px; }
+    .overlay-card p { font-size: 13px; color: #777; margin-bottom: 28px; line-height: 1.6; }
+    #connect-btn { width: 100%; padding: 14px; background: linear-gradient(135deg, #6c63ff, #5a52e0); border: none; border-radius: 12px; color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+    #connect-btn:hover { filter: brightness(1.15); }
+    .mm-icon { font-size: 22px; margin-right: 8px; }
+  </style>
+</head>
+<body>
+
+<!-- Connect wallet overlay -->
+<div id="overlay">
+  <div class="overlay-card">
+    <div class="logo-big">0G</div>
+    <h2>0G DeFi Agent</h2>
+    <p>Connect your wallet to interact with the DeFi analyst powered by 0G Compute and The Graph.</p>
+    <button id="connect-btn" onclick="connectWallet()">
+      <span class="mm-icon">🦊</span>Connect MetaMask
+    </button>
+  </div>
+</div>
+
+<header>
+  <div class="logo">0G</div>
+  <h1>DeFi Agent</h1>
+  <div class="header-right">
+    <span id="network-badge">0G Testnet</span>
+    <button id="wallet-btn" onclick="connectWallet()">
+      <span class="wallet-dot"></span>
+      <span id="wallet-label">Connect Wallet</span>
+    </button>
+  </div>
+</header>
+
+<div id="chat">
+  <div class="msg agent">
+    <span class="label">agent</span>
+    <div class="bubble">Hey! I'm your DeFi analyst on the 0G network. Ask me about ETH price, pool volumes, or whale movements on Uniswap V3.</div>
+  </div>
+</div>
+
+<div class="suggestions" id="suggestions">
+  <div class="chip" onclick="sendSuggestion(this)">What's the ETH price on Ethereum?</div>
+  <div class="chip" onclick="sendSuggestion(this)">Analyze USDC/WETH pool on Ethereum</div>
+  <div class="chip" onclick="sendSuggestion(this)">Any whale movements above $100k on Base?</div>
+  <div class="chip" onclick="sendSuggestion(this)">Compare Ethereum vs Base sentiment</div>
+</div>
+
+<div id="input-area">
+  <textarea id="input" placeholder="Ask about DeFi markets..." rows="1"></textarea>
+  <button id="send" onclick="sendMessage()">Send</button>
+</div>
+
+<script>
+  // ── Config ──────────────────────────────────────────────────────────────────
+  const BACKEND = "https://us-central1-subgraph-mcp.cloudfunctions.net/chat";
+
+  // ── State ───────────────────────────────────────────────────────────────────
+  let walletAddress = null;
+  let history = [];
+
+  const chat     = document.getElementById("chat");
+  const input    = document.getElementById("input");
+  const sendBtn  = document.getElementById("send");
+  const overlay  = document.getElementById("overlay");
+  const walletBtn = document.getElementById("wallet-btn");
+  const walletLabel = document.getElementById("wallet-label");
+  const networkBadge = document.getElementById("network-badge");
+  const suggestions = document.getElementById("suggestions");
+
+  // ── Wallet ──────────────────────────────────────────────────────────────────
+  async function connectWallet() {
+    if (!window.ethereum) {
+      alert("MetaMask not detected. Please install it from metamask.io");
+      return;
+    }
+    try {
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const accounts = await provider.send("eth_requestAccounts", []);
+      walletAddress = accounts[0];
+
+      const short = walletAddress.slice(0, 6) + "..." + walletAddress.slice(-4);
+      walletLabel.textContent = short;
+      walletBtn.classList.add("connected");
+      networkBadge.classList.add("visible");
+      overlay.style.display = "none";
+
+      // Listen for account changes
+      window.ethereum.on("accountsChanged", (accs) => {
+        walletAddress = accs[0] || null;
+        if (!walletAddress) { location.reload(); return; }
+        const s = walletAddress.slice(0, 6) + "..." + walletAddress.slice(-4);
+        walletLabel.textContent = s;
+      });
+    } catch (err) {
+      console.error("Wallet connect failed:", err);
+    }
+  }
+
+  // ── Input handling ──────────────────────────────────────────────────────────
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  });
+
+  function sendSuggestion(el) {
+    input.value = el.textContent;
+    suggestions.style.display = "none";
+    sendMessage();
+  }
+
+  // ── Chat helpers ─────────────────────────────────────────────────────────────
+  function addMsg(role, html) {
+    const div = document.createElement("div");
+    div.className = `msg ${role}`;
+    div.innerHTML = `<span class="label">${role === "user" ? "you" : "agent"}</span><div class="bubble">${html}</div>`;
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight;
+    return div.querySelector(".bubble");
+  }
+
+  function addTyping() {
+    const div = document.createElement("div");
+    div.className = "msg agent"; div.id = "typing";
+    div.innerHTML = `<span class="label">agent</span><div class="bubble"><div class="typing"><span></span><span></span><span></span></div></div>`;
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight;
+    return div;
+  }
+
+  function escHtml(s) {
+    return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  }
+
+  // ── Send message ─────────────────────────────────────────────────────────────
+  async function sendMessage() {
+    const text = input.value.trim();
+    if (!text || sendBtn.disabled) return;
+
+    input.value = "";
+    sendBtn.disabled = true;
+    suggestions.style.display = "none";
+
+    addMsg("user", escHtml(text));
+    const typingEl = addTyping();
+
+    let toolPills = [];
+
+    try {
+      const resp = await fetch(BACKEND, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: text, history, walletAddress }),
+      });
+
+      if (!resp.ok) throw new Error(`Server error: ${resp.status}`);
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const parts = buffer.split("\n\n");
+        buffer = parts.pop();
+
+        for (const part of parts) {
+          const lines = part.split("\n");
+          let event = "", data = "";
+          for (const line of lines) {
+            if (line.startsWith("event: ")) event = line.slice(7).trim();
+            if (line.startsWith("data: "))  data  = line.slice(6);
+          }
+          if (!event || !data) continue;
+          const payload = JSON.parse(data);
+
+          if (event === "tool_call") {
+            toolPills.push(`<span class="tool-pill">⚙ ${escHtml(payload.name)}</span>`);
+          }
+
+          if (event === "answer") {
+            typingEl.remove();
+            const bubble = addMsg("agent", "");
+            let html = "";
+            if (toolPills.length) html += `<div class="tools-row">${toolPills.join("")}</div>`;
+            if (payload.sentiment) html += `<div class="sentiment ${escHtml(payload.sentiment)}">● ${escHtml(payload.sentiment)}</div>`;
+            html += escHtml(payload.reasoning || "");
+            bubble.innerHTML = html;
+            chat.scrollTop = chat.scrollHeight;
+
+            history.push({ role: "user", content: text });
+            history.push({ role: "assistant", content: payload.reasoning || payload.sentiment || "" });
+          }
+
+          if (event === "error") {
+            typingEl.remove();
+            addMsg("agent", `⚠ ${escHtml(payload.message)}`);
+          }
+        }
+      }
+    } catch (err) {
+      typingEl.remove();
+      addMsg("agent", `⚠ ${escHtml(String(err))}`);
+    }
+
+    sendBtn.disabled = false;
+    input.focus();
+  }
+</script>
+</body>
+</html>

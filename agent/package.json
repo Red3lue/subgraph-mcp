@@ -5,6 +5,7 @@
   "scripts": {
     "start": "ts-node --esm src/index.ts",
     "dev": "ts-node --esm src/index.ts",
+    "server": "ts-node --esm src/server.ts",
     "build": "tsc",
     "start:dist": "node dist/index.js"
   },
@@ -15,11 +16,15 @@
   "dependencies": {
     "@0glabs/0g-serving-broker": "^0.7.4",
     "@modelcontextprotocol/sdk": "1.29",
+    "cors": "^2.8.6",
     "dotenv": "^17.3.1",
     "ethers": "^6.16.0",
+    "express": "^5.2.1",
     "openai": "^6.33.0"
   },
   "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
     "@types/node": "^25.5.0",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.2"
