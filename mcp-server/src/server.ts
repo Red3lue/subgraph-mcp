@@ -1,15 +1,13 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { CHAIN_SUBGRAPH_URLS, type Chain } from "./config.js";
+import { type Chain } from "./config.js";
 import {
   fetchEthPrice,
   fetchPoolVolume,
   fetchWhaleMovements,
 } from "./subgraph.js";
 
-// Derive enum values from the config's single source of truth so adding a
-// new chain to CHAIN_SUBGRAPH_URLS automatically makes it valid here.
-const chainValues = Object.keys(CHAIN_SUBGRAPH_URLS) as [Chain, ...Chain[]];
+const chainValues: [Chain, ...Chain[]] = ["ethereum", "base"];
 
 const chainSchema = z
   .enum(chainValues)

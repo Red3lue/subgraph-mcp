@@ -1,4 +1,4 @@
-import { CHAIN_SUBGRAPH_URLS, type Chain } from "./config.js";
+import { getChainSubgraphUrls, type Chain } from "./config.js";
 
 export type EthPriceData = {
   bundles: [{ ethPriceUSD: string }];
@@ -80,7 +80,7 @@ async function executeQuery<T>(
   query: string,
   variables: GraphQLVariables = {}
 ): Promise<T> {
-  const subgraphUrl = CHAIN_SUBGRAPH_URLS[chain];
+  const subgraphUrl = getChainSubgraphUrls()[chain];
 
   const response = await fetch(subgraphUrl, {
     method: "POST",
