@@ -1,1 +1,6 @@
 .env
+node_modules/
+dist/
+lib/
+.firebase/
+*.js.map
