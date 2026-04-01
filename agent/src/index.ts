@@ -1,4 +1,5 @@
 import "dotenv/config";
+import * as readline from "readline";
 import OpenAI from "openai";
 import { ethers } from "ethers";
 import { createZGComputeNetworkBroker } from "@0glabs/0g-serving-broker";
@@ -118,11 +119,82 @@ async function initBroker(): Promise<{ broker: ZGBroker; openai: OpenAI; model: 
   return { broker, openai, model };
 }
 
-// ─── Agent loop (ReAct — no native function calling) ─────────────────────────
+// ─── Process a single user turn (may loop internally for tool calls) ─────────
 
-async function runAgent(userQuery: string): Promise<void> {
-  console.log("\n=== 0G DeFi Agent ===");
-  console.log(`Query: ${userQuery}\n`);
+type Msg = OpenAI.Chat.Completions.ChatCompletionMessageParam;
+type Parsed = { action: string; name?: string; args?: Record<string, unknown>; sentiment?: string; reasoning?: string };
+
+function extractJsonObjects(raw: string): Parsed[] {
+  const results: Parsed[] = [];
+  let depth = 0, start = -1;
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === "{") { if (depth === 0) start = i; depth++; }
+    else if (raw[i] === "}") {
+      depth--;
+      if (depth === 0 && start !== -1) {
+        try { results.push(JSON.parse(raw.slice(start, i + 1))); } catch { /* skip */ }
+        start = -1;
+      }
+    }
+  }
+  return results;
+}
+
+async function processUserTurn(
+  messages: Msg[],
+  broker: ZGBroker,
+  openai: OpenAI,
+  model: string,
+  mcpClient: Client | null,
+): Promise<void> {
+  const MAX_TOOL_ROUNDS = 10;
+
+  for (let i = 0; i < MAX_TOOL_ROUNDS; i++) {
+    const headers = await broker.inference.getRequestHeaders(PROVIDER_ADDRESS, JSON.stringify(messages));
+    const response = await openai.chat.completions.create({ messages, model }, { headers });
+
+    const raw = response.choices[0].message.content ?? "";
+    const jsonObjects = extractJsonObjects(raw);
+
+    // No JSON found — plain text response
+    if (jsonObjects.length === 0) {
+      console.log(`\n${raw}\n`);
+      messages.push({ role: "assistant", content: raw });
+      return;
+    }
+
+    // Final answer
+    const answerObj = jsonObjects.find((p) => p.action === "answer");
+    if (answerObj) {
+      const output = `Sentiment: ${answerObj.sentiment}\n${answerObj.reasoning}`;
+      console.log(`\n${output}\n`);
+      messages.push({ role: "assistant", content: raw });
+      return;
+    }
+
+    // Tool calls — execute all, feed results back
+    messages.push({ role: "assistant", content: raw });
+    const toolResults: string[] = [];
+    for (const parsed of jsonObjects) {
+      if (parsed.action === "tool" && parsed.name && parsed.args) {
+        const result = await callTool(mcpClient, parsed.name, parsed.args);
+        console.log(`  [tool] ${parsed.name} → ${JSON.stringify(result)}`);
+        toolResults.push(`${parsed.name}: ${JSON.stringify(result)}`);
+      }
+    }
+    if (toolResults.length > 0) {
+      messages.push({ role: "user", content: `Tool results:\n${toolResults.join("\n")}` });
+    } else {
+      console.log(`\n${raw}\n`);
+      return;
+    }
+  }
+}
+
+// ─── Interactive chat loop ───────────────────────────────────────────────────
+
+async function main(): Promise<void> {
+  console.log("\n=== 0G DeFi Agent ===\n");
 
   // MCP setup
   let mcpClient: Client | null = null;
@@ -138,91 +210,36 @@ async function runAgent(userQuery: string): Promise<void> {
 
   // 0G Compute setup
   const { broker, openai, model } = await initBroker();
-  console.log("[0G] Compute broker ready\n");
+  console.log("[0G] Ready\n");
 
-  type Msg = OpenAI.Chat.Completions.ChatCompletionMessageParam;
-  const messages: Msg[] = [
-    { role: "system", content: SYSTEM_PROMPT },
-    { role: "user", content: userQuery },
-  ];
+  const messages: Msg[] = [{ role: "system", content: SYSTEM_PROMPT }];
 
-  const MAX_ITERATIONS = 10;
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const ask = (prompt: string): Promise<string> =>
+    new Promise((resolve) => rl.question(prompt, resolve));
 
-  for (let i = 0; i < MAX_ITERATIONS; i++) {
-    const headers = await broker.inference.getRequestHeaders(PROVIDER_ADDRESS, JSON.stringify(messages));
+  console.log("Type your question (or \"exit\" to quit):\n");
 
-    const response = await openai.chat.completions.create(
-      { messages, model },
-      { headers },
-    );
-
-    const raw = response.choices[0].message.content ?? "";
-    console.log(`[LLM turn ${i + 1}] ${raw}`);
-
-    // Extract all JSON objects from the response (model may batch multiple tool calls)
-    type Parsed = { action: string; name?: string; args?: Record<string, unknown>; sentiment?: string; reasoning?: string };
-    const jsonObjects: Parsed[] = [];
-    const jsonRegex = /\{[^{}]*\}/g;
-    // Use a depth-aware extractor to handle nested objects
-    let depth = 0, start = -1;
-    for (let ci = 0; ci < raw.length; ci++) {
-      if (raw[ci] === "{") { if (depth === 0) start = ci; depth++; }
-      else if (raw[ci] === "}") {
-        depth--;
-        if (depth === 0 && start !== -1) {
-          try { jsonObjects.push(JSON.parse(raw.slice(start, ci + 1))); } catch { /* skip malformed */ }
-          start = -1;
-        }
-      }
-    }
-    void jsonRegex; // suppress unused warning
-
-    if (jsonObjects.length === 0) {
-      console.log("\n=== Agent Analysis ===");
-      console.log(raw);
-      console.log("=====================\n");
+  while (true) {
+    const input = await ask("you > ");
+    const trimmed = input.trim();
+    if (!trimmed) continue;
+    if (trimmed.toLowerCase() === "exit" || trimmed.toLowerCase() === "quit") {
+      console.log("Goodbye.");
       break;
     }
 
-    // Check if any object is a final answer
-    const answerObj = jsonObjects.find((p) => p.action === "answer");
-    if (answerObj) {
-      console.log("\n=== Agent Analysis ===");
-      console.log(`Sentiment : ${answerObj.sentiment}`);
-      console.log(`Reasoning : ${answerObj.reasoning}`);
-      console.log("=====================\n");
-      break;
-    }
-
-    // Execute all tool calls, collect results
-    messages.push({ role: "assistant", content: raw });
-    const toolResults: string[] = [];
-    for (const parsed of jsonObjects) {
-      if (parsed.action === "tool" && parsed.name && parsed.args) {
-        const result = await callTool(mcpClient, parsed.name, parsed.args);
-        console.log(`  [Tool result] ${parsed.name} → ${JSON.stringify(result)}`);
-        toolResults.push(`${parsed.name}: ${JSON.stringify(result)}`);
-      }
-    }
-    if (toolResults.length > 0) {
-      messages.push({ role: "user", content: `Tool results:\n${toolResults.join("\n")}` });
-    } else {
-      console.error("No recognizable actions in:", raw);
-      break;
-    }
+    messages.push({ role: "user", content: trimmed });
+    process.stdout.write("\nagent > ");
+    await processUserTurn(messages, broker, openai, model, mcpClient);
   }
 
   if (mcpClient) await mcpClient.close();
+  rl.close();
+  process.exit(0);
 }
 
-// ─── Entrypoint ───────────────────────────────────────────────────────────────
-
-const query = process.argv[2] ??
-  "Analyze USDC/WETH on Ethereum (pool 0x88e6a0c2ddd26feeb64f039a2c41296fcb3f5640). " +
-  "Get the ETH price, pool volume, and any whale movements above $50,000. " +
-  "Give me a market sentiment.";
-
-runAgent(query).catch((err) => {
+main().catch((err) => {
   console.error("Fatal:", err);
   process.exit(1);
 });
