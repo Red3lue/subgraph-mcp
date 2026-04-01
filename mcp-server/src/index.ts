@@ -67,22 +67,20 @@ app.post("/", wrapAsync(async (req, res) => {
   });
 }));
 
-app.get("/", wrapAsync(async (req, res) => {
+async function handleExistingSession(req: Request, res: Response): Promise<void> {
   const session = resolveSession(req);
   if (!session) { rejectMissingSession(res); return; }
   await session.handleRequest(req, res);
-}));
+}
 
-app.delete("/", wrapAsync(async (req, res) => {
-  const session = resolveSession(req);
-  if (!session) { rejectMissingSession(res); return; }
-  await session.handleRequest(req, res);
-}));
+app.get("/", wrapAsync(handleExistingSession));
+app.delete("/", wrapAsync(handleExistingSession));
 
 // Catches errors forwarded by wrapAsync. Responds with a JSON-RPC error
 // envelope so clients receive a structured failure instead of a hung request.
-app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-  console.error("Unhandled MCP transport error:", err.message);
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  const message = err instanceof Error ? err.message : String(err);
+  console.error("Unhandled MCP transport error:", message);
   res.status(500).json({
     jsonrpc: "2.0",
     error: { code: -32603, message: "Internal error" },

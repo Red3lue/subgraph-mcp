@@ -69,6 +69,10 @@ const WHALE_MOVEMENTS_QUERY = `
   }
 `;
 
+// Abort if The Graph hasn't responded within this window.
+// Without a timeout, a hung connection occupies a concurrency slot indefinitely.
+const SUBGRAPH_TIMEOUT_MS = 8_000;
+
 type GraphQLVariables = Record<string, unknown>;
 
 async function executeQuery<T>(
@@ -82,9 +86,7 @@ async function executeQuery<T>(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ query, variables }),
-    // Abort if The Graph hasn't responded within 8 seconds.
-    // Without a timeout, a hung connection occupies a concurrency slot indefinitely.
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(SUBGRAPH_TIMEOUT_MS),
   });
 
   if (!response.ok) {
@@ -92,15 +94,16 @@ async function executeQuery<T>(
   }
 
   const body = (await response.json()) as {
-    data?: T;
+    data?: T | null;
     errors?: { message: string }[];
   };
 
   if (body.errors?.length) {
-    throw new Error(`GraphQL error: ${body.errors[0].message}`);
+    const messages = body.errors.map((e) => e.message).join("; ");
+    throw new Error(`GraphQL errors: ${messages}`);
   }
 
-  if (body.data === undefined) {
+  if (body.data == null) {
     throw new Error(`The Graph returned no data for chain '${chain}'`);
   }
 
