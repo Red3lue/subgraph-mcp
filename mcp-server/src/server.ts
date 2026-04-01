@@ -1,16 +1,19 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { CHAIN_SUBGRAPH_URLS, type Chain } from "./config.js";
 import {
   fetchEthPrice,
   fetchPoolVolume,
   fetchWhaleMovements,
 } from "./subgraph.js";
 
-// ── Shared schemas ────────────────────────────────────────────
+// Derive enum values from the config's single source of truth so adding a
+// new chain to CHAIN_SUBGRAPH_URLS automatically makes it valid here.
+const chainValues = Object.keys(CHAIN_SUBGRAPH_URLS) as [Chain, ...Chain[]];
 
 const chainSchema = z
-  .enum(["ethereum", "base"])
-  .describe("Target chain: 'ethereum' or 'base'");
+  .enum(chainValues)
+  .describe(`Target chain: ${chainValues.join(" or ")}`);
 
 // Validates and normalises pool addresses: must be a 40-hex-char Ethereum
 // address. Normalised to lowercase because The Graph indexes IDs in lowercase.
@@ -27,35 +30,21 @@ const minAmountUSDSchema = z
   .regex(/^\d+(\.\d+)?$/, "Must be a positive numeric string, e.g. '50000'")
   .describe("Minimum swap size in USD, e.g. '50000'");
 
-// ── Result builders ───────────────────────────────────────────
+function buildContent(data: Record<string, unknown>) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
+}
 
 function buildToolResult(payload: Record<string, unknown>) {
-  return {
-    content: [
-      {
-        type: "text" as const,
-        text: JSON.stringify({ status: "ok", ...payload }),
-      },
-    ],
-  };
+  return buildContent({ status: "ok", ...payload });
 }
 
 function buildErrorResult(message: string) {
-  return {
-    content: [
-      {
-        type: "text" as const,
-        text: JSON.stringify({ status: "error", message }),
-      },
-    ],
-  };
+  return buildContent({ status: "error", message });
 }
 
 function toErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
-
-// ── MCP server factory ────────────────────────────────────────
 
 export function createMcpServer(): McpServer {
   const server = new McpServer({ name: "0g-defi-mcp", version: "1.0.0" });

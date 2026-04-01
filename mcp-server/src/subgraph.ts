@@ -1,7 +1,5 @@
 import { CHAIN_SUBGRAPH_URLS, type Chain } from "./config.js";
 
-// ── Result types ──────────────────────────────────────────────
-
 export type EthPriceData = {
   bundles: [{ ethPriceUSD: string }];
 };
@@ -30,10 +28,9 @@ export type WhaleMovementsData = {
   swaps: Swap[];
 };
 
-// ── Named query strings ───────────────────────────────────────
-// Variables are used instead of string interpolation to prevent
-// GraphQL injection. The Graph supports standard GraphQL variables
-// for all scalar types including ID and BigDecimal.
+// Variables are used instead of string interpolation to prevent GraphQL injection.
+// The Graph supports standard GraphQL variables for all scalar types including ID
+// and BigDecimal.
 
 const ETH_PRICE_QUERY = `
   query EthPrice {
@@ -72,8 +69,6 @@ const WHALE_MOVEMENTS_QUERY = `
   }
 `;
 
-// ── Internal fetch ────────────────────────────────────────────
-
 type GraphQLVariables = Record<string, unknown>;
 
 async function executeQuery<T>(
@@ -87,6 +82,9 @@ async function executeQuery<T>(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ query, variables }),
+    // Abort if The Graph hasn't responded within 8 seconds.
+    // Without a timeout, a hung connection occupies a concurrency slot indefinitely.
+    signal: AbortSignal.timeout(8000),
   });
 
   if (!response.ok) {
@@ -108,8 +106,6 @@ async function executeQuery<T>(
 
   return body.data;
 }
-
-// ── Public data-access functions ──────────────────────────────
 
 export async function fetchEthPrice(chain: Chain): Promise<EthPriceData> {
   return executeQuery<EthPriceData>(chain, ETH_PRICE_QUERY);
